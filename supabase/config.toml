@@ -1,0 +1,11 @@
+# Supabase project configuration for Patrimônio 10º GBM
+project_id = "patrimonio-10gbm"
+
+[api]
+enabled = true
+schemas = ["public"]
+extra_search_path = ["public"]
+max_rows = 2000
+
+[db]
+major_version = 15

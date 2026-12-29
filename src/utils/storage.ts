@@ -181,3 +181,77 @@ export function saveBuiltinToggles(toggles: Record<string, boolean>): void {
     // ignore
   }
 }
+
+const LS_SISCOM_MANUAL_LINKS = 'p10gbm_siscom_manual_links_v1';
+const META_FLEET_VEHICLES = 'fleet_vehicles_v1';
+
+export function loadSiscomManualLinks(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(LS_SISCOM_MANUAL_LINKS);
+    if (!raw) return {};
+    return JSON.parse(raw) || {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveSiscomManualLinks(links: Record<string, string>): void {
+  try {
+    localStorage.setItem(LS_SISCOM_MANUAL_LINKS, JSON.stringify(links));
+  } catch {
+    // ignore
+  }
+}
+
+export async function loadCachedFleetVehicles<T = unknown>(): Promise<T[]> {
+  try {
+    const db = await openDb();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_META, 'readonly');
+      const store = tx.objectStore(STORE_META);
+      const req = store.get(META_FLEET_VEHICLES);
+      req.onsuccess = () => resolve(Array.isArray(req.result) ? (req.result as T[]) : []);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function saveCachedFleetVehicles<T = unknown>(vehicles: T[]): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_META, 'readwrite');
+      const store = tx.objectStore(STORE_META);
+      store.put(vehicles, META_FLEET_VEHICLES);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (err) {
+    console.warn('Falha ao salvar cache local de viaturas:', err);
+  }
+}
+
+const LS_FLEET_OVERRIDES = 'p10gbm_fleet_overrides_v1';
+
+export function loadFleetOverrides<T = Record<string, unknown>>(): T {
+  try {
+    const raw = localStorage.getItem(LS_FLEET_OVERRIDES);
+    if (!raw) return {} as T;
+    const parsed = JSON.parse(raw);
+    return (parsed && typeof parsed === 'object' ? parsed : {}) as T;
+  } catch {
+    return {} as T;
+  }
+}
+
+export function saveFleetOverrides(overrides: Record<string, unknown>): void {
+  try {
+    localStorage.setItem(LS_FLEET_OVERRIDES, JSON.stringify(overrides));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+

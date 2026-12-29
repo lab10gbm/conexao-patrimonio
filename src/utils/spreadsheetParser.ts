@@ -265,15 +265,42 @@ export function buildCleanHeaders(headerRow: string[], maxCols: number): string[
 export function autoMapColumns(headers: string[], sampleRows: string[][] = []): ColumnMapping {
   const mapping: ColumnMapping = {};
 
-  // Priority pass for net book value so "Valor Líquido" or "Valor Contábil" wins over "Custo histórico"
-  for (const header of headers) {
-    const norm = stripAccents(header).toUpperCase().trim();
-    if (
-      !mapping.bookValue &&
-      (norm.includes('VALOR LIQUIDO') || norm.includes('VALOR CONTABIL'))
-    ) {
-      mapping.bookValue = header;
-      break;
+  // Priority pass for entry value so "Valor de Entrada" / "Valor Unitário ou Reavaliado" wins over depreciated "Valor Líquido"
+  const entryCandidates = headers
+    .map((header, idx) => ({
+      header,
+      idx,
+      norm: stripAccents(header).toUpperCase().trim(),
+    }))
+    .filter(
+      (h) =>
+        h.norm.includes('VALOR DE ENTRADA') ||
+        h.norm.includes('VALOR UNITARIO')
+    );
+
+  if (entryCandidates.length > 0) {
+    // Pick the entry-value column that actually has populated values in sampleRows (e.g., "Valor de Entrada (2)" or "Valor Unitário ou Reavaliado")
+    let best = entryCandidates[0];
+    let bestCount = -1;
+    for (const cand of entryCandidates) {
+      const filled = sampleRows.filter(
+        (r) => parseBRLCurrency(r[cand.idx]) !== null
+      ).length;
+      if (filled > bestCount) {
+        bestCount = filled;
+        best = cand;
+      }
+    }
+    mapping.bookValue = best.header;
+  }
+
+  if (!mapping.bookValue) {
+    for (const header of headers) {
+      const norm = stripAccents(header).toUpperCase().trim();
+      if (norm.includes('VALOR CONTABIL') || norm.includes('VALOR LIQUIDO')) {
+        mapping.bookValue = header;
+        break;
+      }
     }
   }
 
@@ -521,20 +548,26 @@ export function buildRecordsFromGrid(params: {
       bookValueRaw = '';
     }
     let bookValueNum = parseBRLCurrency(bookValueRaw);
-    // Fallback for depreciation rows where "Valor Líquido" is blank or #VALUE!
+    // Fallback across entry-value columns ("Valor de Entrada", "Valor Unitário") and finally "Valor Líquido" if primary cell is blank
     if (bookValueNum === null) {
-      const fallbackValueHeader = headers.find((h) => {
-        const n = stripAccents(h).toUpperCase();
-        return (
-          (n.includes('VALOR DE ENTRADA') || n.includes('VALOR UNITARIO')) &&
-          Boolean(rawFields[h])
-        );
-      });
-      if (fallbackValueHeader) {
-        const parsedFallback = parseBRLCurrency(rawFields[fallbackValueHeader]);
-        if (parsedFallback !== null) {
-          bookValueNum = parsedFallback;
-          if (!bookValueRaw) bookValueRaw = rawFields[fallbackValueHeader];
+      const fallbackOrder = [
+        (n: string) => n.includes('VALOR DE ENTRADA'),
+        (n: string) => n.includes('VALOR UNITARIO'),
+        (n: string) => n.includes('VALOR CONTABIL'),
+        (n: string) => n.includes('VALOR LIQUIDO'),
+      ];
+      for (const matcher of fallbackOrder) {
+        const fallbackHeader = headers.find((h) => {
+          const n = stripAccents(h).toUpperCase();
+          return matcher(n) && Boolean(rawFields[h]) && parseBRLCurrency(rawFields[h]) !== null;
+        });
+        if (fallbackHeader) {
+          const parsedFallback = parseBRLCurrency(rawFields[fallbackHeader]);
+          if (parsedFallback !== null) {
+            bookValueNum = parsedFallback;
+            if (!bookValueRaw) bookValueRaw = rawFields[fallbackHeader];
+            break;
+          }
         }
       }
     }
@@ -738,52 +771,136 @@ export function parseLegendCsv(csvText: string): LegendDefinition[] {
   return defs;
 }
 
+function buildTableAlignedRow(
+  a: CorrelatedAsset,
+  visibleColumnIds: string[],
+  ruleByHex: Map<string, string>,
+  numericCurrency: boolean
+): Record<string, string | number> {
+  const row: Record<string, string | number> = {
+    'Nº Invent.': a.inventoryNumber,
+  };
+
+  for (const colId of visibleColumnIds) {
+    if (colId.startsWith('extra:')) {
+      const colName = colId.slice('extra:'.length);
+      row[colName] = a.extraFields[colName] || '';
+      continue;
+    }
+
+    switch (colId) {
+      case 'item_order':
+        row['Item (Ord.)'] = a.itemOrder < 99999 ? a.itemOrder : '';
+        break;
+      case 'location':
+        row['Localização Física'] = a.locationNormalized;
+        break;
+      case 'description':
+        row['Descrição do Bem'] = a.description;
+        break;
+      case 'aapat_sei':
+        row['AAPat / Processo SEI'] = a.aapatSei || '';
+        break;
+      case 'status_color': {
+        const parts: string[] = [];
+        if (a.cellColorHex) {
+          parts.push(ruleByHex.get(a.cellColorHex.toUpperCase()) || a.cellColorHex);
+        }
+        if (a.isMissing) parts.push('Em falta');
+        if (a.isWriteOffProcess) parts.push('Em baixa');
+        if (a.extraFields['Data de Saída']) {
+          parts.push(`Saída (${a.extraFields['Data de Saída']})`);
+        }
+        if (a.isInoperative) parts.push('Inoperante');
+        if (a.isLoaned) parts.push('Acautelado');
+        if (a.missingFromLocationSheet) parts.push('Fora Local. 2026');
+        if (a.missingFromAnnualInventory) parts.push('Fora DGPAT14');
+        row['Situação / Cor'] = parts.length > 0 ? parts.join(' · ') : 'Regular';
+        break;
+      }
+      case 'observations':
+        row['Observações'] = a.observations || '';
+        break;
+      case 'conservation_functional':
+        row['Conservação / Uso'] = [a.conservationState, a.functionalCondition]
+          .filter(Boolean)
+          .join(' · ');
+        break;
+      case 'book_value':
+        row['Valor de Entrada'] = numericCurrency
+          ? a.bookValue !== null
+            ? a.bookValue
+            : ''
+          : a.bookValueFormatted;
+        break;
+      case 'acquisition_date':
+        row['Data Aquisição'] = a.acquisitionDate || '';
+        break;
+      case 'account':
+        row['Conta Contábil'] = [
+          a.accountCode || a.classificationCodeRaw,
+          a.accountName,
+        ]
+          .filter(Boolean)
+          .join(' — ');
+        break;
+    }
+  }
+
+  return row;
+}
+
 export function exportCorrelatedToXlsx(
   assets: CorrelatedAsset[],
   colorRules: CellColorRule[],
-  fileName = 'patrimonio_10gbm_centralizado.xlsx'
+  fileName = 'patrimonio_10gbm_centralizado.xlsx',
+  visibleColumnIds?: string[]
 ): void {
   const ruleByHex = new Map(colorRules.map((r) => [r.hex.toUpperCase(), r.name]));
-  const extraColSet = new Set<string>();
-  assets.forEach((a) => Object.keys(a.extraFields).forEach((k) => extraColSet.add(k)));
-  const extraCols = Array.from(extraColSet);
 
-  const rows = assets.map((a) => {
-    const base: Record<string, string | number> = {
-      'Nº de Inventário': a.inventoryNumber,
-      'Item (Ordem)': a.itemOrder < 99999 ? a.itemOrder : '',
-      'Localização Física': a.locationNormalized,
-      'Localização Original': a.locationRaw || '',
-      'Descrição do Bem': a.description,
-      'AAPat / Processo SEI': a.aapatSei || '',
-      'Unidade Apoiada': a.unitCode || '',
-      'Conta Contábil': a.accountCode || '',
-      'Descrição da Conta': a.accountName || '',
-      'Código de Classificação (Orig.)': a.classificationCodeRaw || '',
-      'Qtde.': a.quantity,
-      'Data Aquisição': a.acquisitionDate || '',
-      'Estado de Conservação': a.conservationState || '',
-      'Condição Funcional': a.functionalCondition || '',
-      'Valor Contábil Líquido (R$)': a.bookValue !== null ? a.bookValue : '',
-      'Status / Flag (-)': a.statusFlag || '',
-      'Em Falta (Orig.)': a.missingFlagRaw || '',
-      'Baixa / Desincorporação': a.extraProcessFlagRaw || '',
-      'Observações': a.observations || '',
-      'Em Falta': a.isMissing ? 'SIM' : 'NÃO',
-      'Em Processo de Baixa': a.isWriteOffProcess ? 'SIM' : 'NÃO',
-      'Inoperante': a.isInoperative ? 'SIM' : 'NÃO',
-      'Acautelado': a.isLoaned ? 'SIM' : 'NÃO',
-      'Cor da Célula (HEX)': a.cellColorHex || '',
-      'Significado da Cor': a.cellColorHex
-        ? ruleByHex.get(a.cellColorHex.toUpperCase()) || 'Cor personalizada'
-        : '',
-      'Planilhas Correlacionadas': a.sourceNames.join(' | '),
-    };
-    for (const col of extraCols) {
-      base[col] = a.extraFields[col] || '';
-    }
-    return base;
-  });
+  const rows = visibleColumnIds
+    ? assets.map((a) => buildTableAlignedRow(a, visibleColumnIds, ruleByHex, true))
+    : (() => {
+        const extraColSet = new Set<string>();
+        assets.forEach((a) => Object.keys(a.extraFields).forEach((k) => extraColSet.add(k)));
+        const extraCols = Array.from(extraColSet);
+        return assets.map((a) => {
+          const base: Record<string, string | number> = {
+            'Nº de Inventário': a.inventoryNumber,
+            'Item (Ordem)': a.itemOrder < 99999 ? a.itemOrder : '',
+            'Localização Física': a.locationNormalized,
+            'Localização Original': a.locationRaw || '',
+            'Descrição do Bem': a.description,
+            'AAPat / Processo SEI': a.aapatSei || '',
+            'Unidade Apoiada': a.unitCode || '',
+            'Conta Contábil': a.accountCode || '',
+            'Descrição da Conta': a.accountName || '',
+            'Código de Classificação (Orig.)': a.classificationCodeRaw || '',
+            'Qtde.': a.quantity,
+            'Data Aquisição': a.acquisitionDate || '',
+            'Estado de Conservação': a.conservationState || '',
+            'Condição Funcional': a.functionalCondition || '',
+            'Valor de Entrada (R$)': a.bookValue !== null ? a.bookValue : '',
+            'Status / Flag (-)': a.statusFlag || '',
+            'Em Falta (Orig.)': a.missingFlagRaw || '',
+            'Baixa / Desincorporação': a.extraProcessFlagRaw || '',
+            'Observações': a.observations || '',
+            'Em Falta': a.isMissing ? 'SIM' : 'NÃO',
+            'Em Processo de Baixa': a.isWriteOffProcess ? 'SIM' : 'NÃO',
+            'Inoperante': a.isInoperative ? 'SIM' : 'NÃO',
+            'Acautelado': a.isLoaned ? 'SIM' : 'NÃO',
+            'Cor da Célula (HEX)': a.cellColorHex || '',
+            'Significado da Cor': a.cellColorHex
+              ? ruleByHex.get(a.cellColorHex.toUpperCase()) || 'Cor personalizada'
+              : '',
+            'Planilhas Correlacionadas': a.sourceNames.join(' | '),
+          };
+          for (const col of extraCols) {
+            base[col] = a.extraFields[col] || '';
+          }
+          return base;
+        });
+      })();
 
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
@@ -794,49 +911,54 @@ export function exportCorrelatedToXlsx(
 export function exportCorrelatedToCsv(
   assets: CorrelatedAsset[],
   colorRules: CellColorRule[],
-  fileName = 'patrimonio_10gbm_centralizado.csv'
+  fileName = 'patrimonio_10gbm_centralizado.csv',
+  visibleColumnIds?: string[]
 ): void {
   const ruleByHex = new Map(colorRules.map((r) => [r.hex.toUpperCase(), r.name]));
-  const extraColSet = new Set<string>();
-  assets.forEach((a) => Object.keys(a.extraFields).forEach((k) => extraColSet.add(k)));
-  const extraCols = Array.from(extraColSet);
 
-  const data = assets.map((a) => {
-    const base: Record<string, string | number> = {
-      'Nº de Inventário': a.inventoryNumber,
-      'Item (Ordem)': a.itemOrder < 99999 ? a.itemOrder : '',
-      'Localização Física': a.locationNormalized,
-      'Localização Original': a.locationRaw || '',
-      'Descrição do Bem': a.description,
-      'AAPat / Processo SEI': a.aapatSei || '',
-      'Unidade Apoiada': a.unitCode || '',
-      'Conta Contábil': a.accountCode || '',
-      'Descrição da Conta': a.accountName || '',
-      'Código de Classificação (Orig.)': a.classificationCodeRaw || '',
-      'Qtde.': a.quantity,
-      'Data Aquisição': a.acquisitionDate || '',
-      'Estado de Conservação': a.conservationState || '',
-      'Condição Funcional': a.functionalCondition || '',
-      'Valor Contábil': a.bookValueFormatted,
-      'Status / Flag (-)': a.statusFlag || '',
-      'Em Falta (Orig.)': a.missingFlagRaw || '',
-      'Baixa / Desincorporação': a.extraProcessFlagRaw || '',
-      'Observações': a.observations || '',
-      'Em Falta': a.isMissing ? 'SIM' : 'NÃO',
-      'Em Baixa': a.isWriteOffProcess ? 'SIM' : 'NÃO',
-      'Inoperante': a.isInoperative ? 'SIM' : 'NÃO',
-      'Acautelado': a.isLoaned ? 'SIM' : 'NÃO',
-      'Cor (HEX)': a.cellColorHex || '',
-      'Legenda da Cor': a.cellColorHex
-        ? ruleByHex.get(a.cellColorHex.toUpperCase()) || 'Personalizada'
-        : '',
-      'Fontes': a.sourceNames.join(' | '),
-    };
-    for (const col of extraCols) {
-      base[col] = a.extraFields[col] || '';
-    }
-    return base;
-  });
+  const data = visibleColumnIds
+    ? assets.map((a) => buildTableAlignedRow(a, visibleColumnIds, ruleByHex, false))
+    : (() => {
+        const extraColSet = new Set<string>();
+        assets.forEach((a) => Object.keys(a.extraFields).forEach((k) => extraColSet.add(k)));
+        const extraCols = Array.from(extraColSet);
+        return assets.map((a) => {
+          const base: Record<string, string | number> = {
+            'Nº de Inventário': a.inventoryNumber,
+            'Item (Ordem)': a.itemOrder < 99999 ? a.itemOrder : '',
+            'Localização Física': a.locationNormalized,
+            'Localização Original': a.locationRaw || '',
+            'Descrição do Bem': a.description,
+            'AAPat / Processo SEI': a.aapatSei || '',
+            'Unidade Apoiada': a.unitCode || '',
+            'Conta Contábil': a.accountCode || '',
+            'Descrição da Conta': a.accountName || '',
+            'Código de Classificação (Orig.)': a.classificationCodeRaw || '',
+            'Qtde.': a.quantity,
+            'Data Aquisição': a.acquisitionDate || '',
+            'Estado de Conservação': a.conservationState || '',
+            'Condição Funcional': a.functionalCondition || '',
+            'Valor de Entrada': a.bookValueFormatted,
+            'Status / Flag (-)': a.statusFlag || '',
+            'Em Falta (Orig.)': a.missingFlagRaw || '',
+            'Baixa / Desincorporação': a.extraProcessFlagRaw || '',
+            'Observações': a.observations || '',
+            'Em Falta': a.isMissing ? 'SIM' : 'NÃO',
+            'Em Baixa': a.isWriteOffProcess ? 'SIM' : 'NÃO',
+            'Inoperante': a.isInoperative ? 'SIM' : 'NÃO',
+            'Acautelado': a.isLoaned ? 'SIM' : 'NÃO',
+            'Cor (HEX)': a.cellColorHex || '',
+            'Legenda da Cor': a.cellColorHex
+              ? ruleByHex.get(a.cellColorHex.toUpperCase()) || 'Personalizada'
+              : '',
+            'Fontes': a.sourceNames.join(' | '),
+          };
+          for (const col of extraCols) {
+            base[col] = a.extraFields[col] || '';
+          }
+          return base;
+        });
+      })();
 
   const csv = '\uFEFF' + Papa.unparse(data, { delimiter: ';' });
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -849,3 +971,4 @@ export function exportCorrelatedToCsv(
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+

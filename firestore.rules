@@ -1,0 +1,381 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function hasParentWorkspace(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId))
+        && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+    }
+
+    // --- Validation Blueprints (verbatim from firebase-blueprint.json) ---
+    function isValidUserWorkspace(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAssetOverride(data) {
+      return data.keys().hasAll(['ownerId', 'inventoryKey', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId',
+          'inventoryKey',
+          'location',
+          'aapatSei',
+          'observations',
+          'cellColorHex',
+          'isMissing',
+          'isWriteOffProcess',
+          'isInoperative',
+          'checkedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.inventoryKey is string
+        && data.inventoryKey.size() >= 1
+        && data.inventoryKey.size() <= 64
+        && (!('location' in data) || (data.location is string && data.location.size() <= 200))
+        && (!('aapatSei' in data) || (data.aapatSei is string && data.aapatSei.size() <= 250))
+        && (!('observations' in data) || (data.observations is string && data.observations.size() <= 2000))
+        && (!('cellColorHex' in data) || (data.cellColorHex is string && data.cellColorHex.size() <= 7 && data.cellColorHex.matches('^(#[0-9A-Fa-f]{6})?$')))
+        && (!('isMissing' in data) || data.isMissing is bool)
+        && (!('isWriteOffProcess' in data) || data.isWriteOffProcess is bool)
+        && (!('isInoperative' in data) || data.isInoperative is bool)
+        && (!('checkedAt' in data) || (data.checkedAt is string && data.checkedAt.size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidColorRule(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'ruleId',
+          'hex',
+          'name',
+          'description',
+          'category',
+          'sortOrder',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'ruleId',
+          'hex',
+          'name',
+          'description',
+          'category',
+          'sortOrder',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ruleId is string
+        && data.ruleId.size() >= 1
+        && data.ruleId.size() <= 64
+        && data.ruleId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.hex is string
+        && data.hex.size() == 7
+        && data.hex.matches('^#[0-9A-Fa-f]{6}$')
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && data.description is string
+        && data.description.size() <= 500
+        && data.category is string
+        && data.category in ['conferencia', 'alerta', 'baixa', 'cautela', 'status', 'custom']
+        && data.sortOrder is int
+        && data.sortOrder >= 0
+        && data.sortOrder <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiscomManualLink(data) {
+      return data.keys().hasAll(['ownerId', 'siscomId', 'inventoryKey', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'siscomId', 'inventoryKey', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.siscomId is string
+        && data.siscomId.size() >= 1
+        && data.siscomId.size() <= 128
+        && data.inventoryKey is string
+        && data.inventoryKey.size() >= 1
+        && data.inventoryKey.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspacePreference(data) {
+      return data.keys().hasAll(['ownerId', 'disabledBuiltinIds', 'hiddenColumnIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'disabledBuiltinIds', 'hiddenColumnIds', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.disabledBuiltinIds is list
+        && data.disabledBuiltinIds.size() <= 20
+        && (data.disabledBuiltinIds.size() == 0 || (data.disabledBuiltinIds[0] is string && data.disabledBuiltinIds[0].size() <= 80))
+        && data.hiddenColumnIds is list
+        && data.hiddenColumnIds.size() <= 50
+        && (data.hiddenColumnIds.size() == 0 || (data.hiddenColumnIds[0] is string && data.hiddenColumnIds[0].size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserWorkspace(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserWorkspace(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+
+      allow delete: if false;
+
+      // --- Subcollection: /users/{userId}/assetOverrides/{overrideId} ---
+      match /assetOverrides/{overrideId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(overrideId)
+          && (resource == null || existing().ownerId == request.auth.uid)
+          && hasParentWorkspace(userId);
+
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().ownerId == request.auth.uid
+          && hasParentWorkspace(userId);
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(overrideId)
+          && isValidAssetOverride(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentWorkspace(userId);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(overrideId)
+          && isValidAssetOverride(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().inventoryKey == existing().inventoryKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'location',
+              'aapatSei',
+              'observations',
+              'cellColorHex',
+              'isMissing',
+              'isWriteOffProcess',
+              'isInoperative',
+              'checkedAt',
+              'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['cellColorHex', 'updatedAt'])
+          )
+          && hasParentWorkspace(userId);
+
+        allow delete: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(overrideId)
+          && (resource == null || existing().ownerId == request.auth.uid)
+          && hasParentWorkspace(userId);
+      }
+
+      // --- Subcollection: /users/{userId}/colorRules/{ruleId} ---
+      match /colorRules/{ruleId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(ruleId)
+          && (resource == null || existing().ownerId == request.auth.uid)
+          && hasParentWorkspace(userId);
+
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().ownerId == request.auth.uid
+          && hasParentWorkspace(userId);
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(ruleId)
+          && isValidColorRule(incoming())
+          && incoming().ruleId == ruleId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentWorkspace(userId);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(ruleId)
+          && isValidColorRule(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().ruleId == existing().ruleId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'hex',
+            'name',
+            'description',
+            'category',
+            'sortOrder',
+            'updatedAt'
+          ])
+          && hasParentWorkspace(userId);
+
+        allow delete: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(ruleId)
+          && (resource == null || existing().ownerId == request.auth.uid)
+          && hasParentWorkspace(userId);
+      }
+
+      // --- Subcollection: /users/{userId}/siscomLinks/{linkId} ---
+      match /siscomLinks/{linkId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(linkId)
+          && (resource == null || existing().ownerId == request.auth.uid)
+          && hasParentWorkspace(userId);
+
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().ownerId == request.auth.uid
+          && hasParentWorkspace(userId);
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(linkId)
+          && isValidSiscomManualLink(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentWorkspace(userId);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(linkId)
+          && isValidSiscomManualLink(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().siscomId == existing().siscomId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['inventoryKey', 'updatedAt'])
+          && hasParentWorkspace(userId);
+
+        allow delete: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(linkId)
+          && (resource == null || existing().ownerId == request.auth.uid)
+          && hasParentWorkspace(userId);
+      }
+
+      // --- Subcollection: /users/{userId}/preferences/{prefId} ---
+      match /preferences/{prefId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(prefId)
+          && (resource == null || existing().ownerId == request.auth.uid)
+          && hasParentWorkspace(userId);
+
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().ownerId == request.auth.uid
+          && hasParentWorkspace(userId);
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(prefId)
+          && prefId == 'workspace'
+          && isValidWorkspacePreference(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentWorkspace(userId);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(prefId)
+          && prefId == 'workspace'
+          && isValidWorkspacePreference(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'disabledBuiltinIds',
+            'hiddenColumnIds',
+            'updatedAt'
+          ])
+          && hasParentWorkspace(userId);
+
+        allow delete: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(prefId)
+          && (resource == null || existing().ownerId == request.auth.uid)
+          && hasParentWorkspace(userId);
+      }
+    }
+  }
+}

@@ -1,5 +1,7 @@
 import {
+  ArrowRight,
   FileSpreadsheet,
+  Layers,
   Palette,
   Plus,
   Trash2,
@@ -7,6 +9,7 @@ import {
 import type {
   AccountCodeEntry,
   LegendDefinition,
+  SiscomAnalysis,
   SpreadsheetSource,
 } from '../types/inventory';
 
@@ -14,9 +17,11 @@ interface SpreadsheetsViewProps {
   sources: SpreadsheetSource[];
   accountCodes: AccountCodeEntry[];
   legendDefinitions: LegendDefinition[];
+  siscomAnalysis: SiscomAnalysis | null;
   onToggleSource: (id: string) => void;
   onDeleteCustomSource: (id: string) => void;
   onOpenImportModal: () => void;
+  onOpenSiscomTab: () => void;
 }
 
 const ROLE_LABELS: Record<SpreadsheetSource['role'], string> = {
@@ -33,9 +38,11 @@ export function SpreadsheetsView({
   sources,
   accountCodes,
   legendDefinitions,
+  siscomAnalysis,
   onToggleSource,
   onDeleteCustomSource,
   onOpenImportModal,
+  onOpenSiscomTab,
 }: SpreadsheetsViewProps) {
   const builtinSources = sources.filter((s) => s.isBuiltin);
   const customSources = sources.filter((s) => !s.isBuiltin);
@@ -215,6 +222,58 @@ export function SpreadsheetsView({
           </div>
         </div>
       </div>
+
+      {/* Parallel Root Origin: SISCOM Stock Report */}
+      {siscomAnalysis && (
+        <div className="space-y-3">
+          <h3 className="font-display text-sm font-semibold text-slate-900">
+            Sistema Paralelo · SISCOM (Origem Separada do Arrolamento)
+          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white px-5 py-4">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Layers className="h-4 w-4 text-slate-500 shrink-0" />
+                <span className="text-sm font-semibold text-slate-900">
+                  {siscomAnalysis.sourceName}
+                </span>
+                <span className="font-mono text-xs uppercase text-slate-500">.csv</span>
+                <span className="text-xs text-slate-400">·</span>
+                <span className="text-xs font-medium text-slate-700">
+                  Origem Raiz 2 (Estoque Operacional / Consumo)
+                </span>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                <span className="font-mono tabular-nums">
+                  {siscomAnalysis.totalRecords.toLocaleString('pt-BR')} registros (
+                  {siscomAnalysis.permanenteCount.toLocaleString('pt-BR')} Permanentes ·{' '}
+                  {siscomAnalysis.consumoCount.toLocaleString('pt-BR')} Consumo)
+                </span>
+                <span>·</span>
+                <span className="font-medium text-emerald-700">
+                  {siscomAnalysis.unifiedCount} unificados com certeza
+                </span>
+                {siscomAnalysis.conflictLinks.length > 0 && (
+                  <>
+                    <span>·</span>
+                    <span className="font-semibold text-red-700">
+                      {siscomAnalysis.conflictLinks.length} conflitos
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenSiscomTab}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              Abrir Comparativo SISCOM
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

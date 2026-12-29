@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Building2, CheckCircle2, Search } from 'lucide-react';
+import { ArrowRight, Building2, CheckCircle2, Search, X } from 'lucide-react';
 import type { CellColorRule, CorrelatedAsset } from '../types/inventory';
 import { formatBRLCurrency, stripAccents } from '../utils/spreadsheetParser';
 
@@ -27,6 +27,7 @@ export function LocationsView({
   onSelectAsset,
 }: LocationsViewProps) {
   const [query, setQuery] = useState('');
+  const [itemQuery, setItemQuery] = useState('');
   const [sortBy, setSortBy] = useState<'count' | 'alpha' | 'value' | 'alerts'>('count');
   const [selectedLoc, setSelectedLoc] = useState<string | null>(null);
 
@@ -94,6 +95,21 @@ export function LocationsView({
     return summaries.find((s) => s.location === selectedLoc) || summaries[0] || null;
   }, [summaries, selectedLoc]);
 
+  const filteredActiveItems = useMemo(() => {
+    if (!activeSummary) return [];
+    const q = stripAccents(itemQuery.trim()).toLowerCase();
+    if (!q) return activeSummary.items;
+    return activeSummary.items.filter(
+      (a) =>
+        a.inventoryKey.toLowerCase().includes(q) ||
+        a.inventoryNumber.toLowerCase().includes(q) ||
+        stripAccents(a.description).toLowerCase().includes(q) ||
+        stripAccents(a.observations).toLowerCase().includes(q) ||
+        stripAccents(a.aapatSei).toLowerCase().includes(q) ||
+        stripAccents(a.conservationState).toLowerCase().includes(q)
+    );
+  }, [activeSummary, itemQuery]);
+
   return (
     <div className="space-y-4">
       {/* Top search & sort toolbar */}
@@ -144,7 +160,10 @@ export function LocationsView({
                   <button
                     key={group.location}
                     type="button"
-                    onClick={() => setSelectedLoc(group.location)}
+                    onClick={() => {
+                      setSelectedLoc(group.location);
+                      setItemQuery('');
+                    }}
                     className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors ${
                       isSelected ? 'bg-slate-900 text-white' : 'hover:bg-slate-50 text-slate-800'
                     }`}
@@ -193,32 +212,62 @@ export function LocationsView({
         <div className="lg:col-span-7 overflow-hidden rounded-lg border border-slate-200 bg-white">
           {activeSummary ? (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3.5">
-                <div>
-                  <h2 className="font-display text-base font-semibold text-slate-900">
-                    {activeSummary.location}
-                  </h2>
-                  <div className="mt-0.5 text-xs text-slate-500 tabular-nums">
-                    {activeSummary.items.length}{' '}
-                    {activeSummary.items.length === 1 ? 'bem patrimonial' : 'bens patrimoniais'} ·{' '}
-                    Valor total: {formatBRLCurrency(activeSummary.totalValue)}
-                    {activeSummary.rawVariants.length > 1 && (
-                      <span> · Grafias unificadas: {activeSummary.rawVariants.join(', ')}</span>
-                    )}
+              <div className="border-b border-slate-200 bg-slate-50 px-5 py-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-base font-semibold text-slate-900">
+                      {activeSummary.location}
+                    </h2>
+                    <div className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                      {itemQuery.trim()
+                        ? `${filteredActiveItems.length} de ${activeSummary.items.length} bens`
+                        : `${activeSummary.items.length} ${activeSummary.items.length === 1 ? 'bem patrimonial' : 'bens patrimoniais'}`}{' '}
+                      · Valor total: {formatBRLCurrency(activeSummary.totalValue)}
+                      {activeSummary.rawVariants.length > 1 && (
+                        <span> · Grafias unificadas: {activeSummary.rawVariants.join(', ')}</span>
+                      )}
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenLocationInTable(activeSummary.location)}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100 whitespace-nowrap shrink-0"
+                  >
+                    Abrir na Consulta Central
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onOpenLocationInTable(activeSummary.location)}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100 whitespace-nowrap shrink-0"
-                >
-                  Abrir na Consulta Central
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
+
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={itemQuery}
+                    onChange={(e) => setItemQuery(e.target.value)}
+                    placeholder={`Buscar item em ${activeSummary.location} (nº inventário, descrição, AAPat, observação)...`}
+                    aria-label={`Buscar itens dentro de ${activeSummary.location}`}
+                    className="h-8 w-full rounded-md border border-slate-300 bg-white pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-red-700 focus:outline-none"
+                  />
+                  {itemQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setItemQuery('')}
+                      aria-label="Limpar busca de itens"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <div className="max-h-[565px] divide-y divide-slate-100 overflow-y-auto">
-                {activeSummary.items.map((asset) => {
+              <div className="max-h-[520px] divide-y divide-slate-100 overflow-y-auto">
+                {filteredActiveItems.length === 0 ? (
+                  <div className="px-5 py-10 text-center text-xs text-slate-500">
+                    Nenhum bem encontrado em {activeSummary.location} para &ldquo;{itemQuery}&rdquo;.
+                  </div>
+                ) : (
+                  filteredActiveItems.map((asset) => {
                   const rule = asset.cellColorHex
                     ? colorRuleByHex.get(asset.cellColorHex.toUpperCase())
                     : undefined;
@@ -278,7 +327,8 @@ export function LocationsView({
                       </div>
                     </div>
                   );
-                })}
+                })
+                )}
               </div>
             </>
           ) : (

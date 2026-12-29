@@ -139,11 +139,161 @@ export interface CorrelatedAsset {
   sourceNames: string[];
   sourceRecords: RawSheetRecord[];
   manualOverride?: AssetManualOverride;
+  siscomLinks?: SiscomLink[];
+  equipmentFamily?: {
+    key: string;
+    label: string;
+  };
+}
+
+export type SiscomMatchType =
+  | 'certeza_patrimonio_serie'
+  | 'certeza_patrimonio'
+  | 'certeza_serie'
+  | 'manual'
+  | 'conflito'
+  | 'nao_vinculado';
+
+export interface SiscomRecord {
+  id: string;
+  rowIndex: number;
+  patrimonioRaw: string;
+  patrimonioKey: string;
+  serialRaw: string;
+  serialNormalized: string;
+  material: string;
+  classificacao: string;
+  tipo: string;
+  subtipo: string;
+  marca: string;
+  modelo: string;
+  unidade: string;
+  codigoUnidade: string;
+  estado: string;
+  valorRaw: string;
+  valorNum: number | null;
+  dataAquisicao: string;
+  ano: string;
+  acauteladoPara: string;
+  familyKey: string;
+  familyLabel: string;
+}
+
+export interface SiscomLink {
+  record: SiscomRecord;
+  matchedAssetKey: string | null;
+  conflictAssetKey?: string | null;
+  matchType: SiscomMatchType;
+  matchReason: string;
+  conflictNote?: string;
+}
+
+export interface EquipmentFamilyComparison {
+  familyKey: string;
+  familyLabel: string;
+  patrimonioAssets: CorrelatedAsset[];
+  siscomPermanente: SiscomLink[];
+  siscomConsumoCount: number;
+  unifiedAssetKeys: string[];
+  conflictCount: number;
+  patrimonioOnlyCount: number;
+  siscomUnmatchedCount: number;
+  siscomByEstado: Record<string, number>;
+}
+
+export interface SiscomAnalysis {
+  sourceName: string;
+  fileName: string;
+  totalRecords: number;
+  permanenteCount: number;
+  consumoCount: number;
+  links: SiscomLink[];
+  linksByAssetKey: Record<string, SiscomLink[]>;
+  unifiedCount: number;
+  unifiedUniqueAssetsCount: number;
+  conflictLinks: SiscomLink[];
+  families: EquipmentFamilyComparison[];
+  sharedFamiliesCount: number;
+  byEstado: Record<string, number>;
+  byTipo: Record<string, number>;
+}
+
+export interface FleetVehicle {
+  id: string;
+  viatura: string;
+  viaturaKey: string;
+  tipo: string;
+  lotacao: string;
+  carga: string;
+  area: string;
+  localidade?: string;
+  uaLotacao: string;
+  uaCarga: string;
+  ano: string;
+  marca: string;
+  modelo: string;
+  serie: string;
+  renavam: string;
+  placa: string;
+  chassi: string;
+  odometro: string;
+  odometroNum: number | null;
+  situacao: string;
+  unidadeOperacional: string;
+  situacaoOperacional: string;
+  rastreada: string;
+  ultInoperancia: string;
+  ultPosicao: string;
+  ultDespacho: string;
+  updatedAt?: string;
+}
+
+export interface FleetVehicleOverride {
+  tipo?: string;
+  lotacao?: string;
+  carga?: string;
+  area?: string;
+  localidade?: string;
+  uaLotacao?: string;
+  uaCarga?: string;
+  ano?: string;
+  marca?: string;
+  modelo?: string;
+  serie?: string;
+  renavam?: string;
+  placa?: string;
+  chassi?: string;
+  odometro?: string;
+  situacao?: string;
+  unidadeOperacional?: string;
+  situacaoOperacional?: string;
+  rastreada?: string;
+  ultInoperancia?: string;
+  ultPosicao?: string;
+  ultDespacho?: string;
+  comments?: string;
+  checkedAt?: string;
+  updatedAt: string;
+}
+
+export interface CorrelatedFleetVehicle extends FleetVehicle {
+  comments: string;
+  manualOverride?: FleetVehicleOverride;
+  baseVehicle: FleetVehicle;
+  is10Gbm: boolean;
+  linkedAssets: CorrelatedAsset[];
+  linkedSiscomRecords: SiscomRecord[];
+  hasCrossLink: boolean;
+  matchReasons: string[];
 }
 
 export type ActiveTab =
   | 'consulta'
+  | 'siscom'
   | 'localizacoes'
   | 'divergencias'
   | 'planilhas'
-  | 'cores';
+  | 'cores'
+  | 'viaturas';
+
+

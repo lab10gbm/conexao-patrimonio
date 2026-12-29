@@ -1,0 +1,261 @@
+{
+  "entities": {
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Root workspace document owned by an authenticated user for 10o GBM inventory inspection persistence.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the workspace owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Display name shown inside the workspace header."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the workspace was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest workspace update."
+        }
+      },
+      "required": ["ownerId", "displayName", "createdAt", "updatedAt"]
+    },
+    "AssetOverride": {
+      "title": "AssetOverride",
+      "description": "Manual field-inspection override for a single physical inventory asset identified by inventoryKey.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "inventoryKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Original normalized inventory number key."
+        },
+        "location": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200,
+          "description": "Overridden physical location."
+        },
+        "aapatSei": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 250,
+          "description": "Overridden AAPat / SEI process reference."
+        },
+        "observations": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000,
+          "description": "Overridden inspection observations."
+        },
+        "cellColorHex": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 7,
+          "pattern": "^(#[0-9A-Fa-f]{6})?$",
+          "description": "Overridden cell highlight hex color or empty string when cleared."
+        },
+        "isMissing": {
+          "type": "boolean",
+          "description": "Whether the asset is marked missing."
+        },
+        "isWriteOffProcess": {
+          "type": "boolean",
+          "description": "Whether the asset is in write-off process."
+        },
+        "isInoperative": {
+          "type": "boolean",
+          "description": "Whether the asset is marked inoperative."
+        },
+        "checkedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "description": "ISO timestamp string when physically verified, or empty string."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when override was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when override was last updated."
+        }
+      },
+      "required": ["ownerId", "inventoryKey", "createdAt", "updatedAt"]
+    },
+    "ColorRule": {
+      "title": "ColorRule",
+      "description": "Custom or edited cell highlight color legend rule.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "ruleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Stable identifier of the color rule."
+        },
+        "hex": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "description": "Hex color value (#RRGGBB)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Human-readable name of the color meaning."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Detailed description of the color legend."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["conferencia", "alerta", "baixa", "cautela", "status", "custom"],
+          "description": "Semantic category of the rule."
+        },
+        "sortOrder": {
+          "type": "integer",
+          "description": "Display ordering index (0 to 1000)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when rule was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when rule was updated."
+        }
+      },
+      "required": ["ownerId", "ruleId", "hex", "name", "description", "category", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "SiscomManualLink": {
+      "title": "SiscomManualLink",
+      "description": "Manual correlation link between a SISCOM stock record ID and an official Patrimônio inventory key.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "siscomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Identifier of the SISCOM stock record."
+        },
+        "inventoryKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Target official Patrimônio inventory key."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when link was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when link was updated."
+        }
+      },
+      "required": ["ownerId", "siscomId", "inventoryKey", "createdAt", "updatedAt"]
+    },
+    "WorkspacePreference": {
+      "title": "WorkspacePreference",
+      "description": "User workspace preferences for builtin spreadsheet toggles and hidden table columns.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "disabledBuiltinIds": {
+          "type": "array",
+          "description": "List of disabled builtin spreadsheet source IDs (max 20)."
+        },
+        "hiddenColumnIds": {
+          "type": "array",
+          "description": "List of hidden table column IDs (max 50)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when preference doc was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when preference doc was updated."
+        }
+      },
+      "required": ["ownerId", "disabledBuiltinIds", "hiddenColumnIds", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "Root workspace document per authenticated user."
+    },
+    "/users/{userId}/assetOverrides/{overrideId}": {
+      "schema": { "$ref": "#/entities/AssetOverride" },
+      "description": "Manual overrides for individual inventory assets."
+    },
+    "/users/{userId}/colorRules/{ruleId}": {
+      "schema": { "$ref": "#/entities/ColorRule" },
+      "description": "Custom cell highlight color rules and legends."
+    },
+    "/users/{userId}/siscomLinks/{linkId}": {
+      "schema": { "$ref": "#/entities/SiscomManualLink" },
+      "description": "Manual SISCOM-to-Patrimônio correlation links."
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/WorkspacePreference" },
+      "description": "Workspace preferences such as toggled builtin sheets and hidden columns."
+    }
+  }
+}

@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   FileSpreadsheet,
+  Layers,
   RotateCcw,
   X,
 } from 'lucide-react';
@@ -12,13 +14,17 @@ import type {
   CorrelatedAsset,
   LegendDefinition,
 } from '../types/inventory';
+import { formatSiscomEstado } from '../utils/siscomCorrelator';
 
 interface AssetDetailDrawerProps {
   asset: CorrelatedAsset | null;
   colorRules: CellColorRule[];
   legendDefinitions: LegendDefinition[];
   onClose: () => void;
-  onSaveOverride: (inventoryKey: string, override: AssetManualOverride | null) => void;
+  onSaveOverride: (
+    inventoryKey: string,
+    override: AssetManualOverride | null
+  ) => Promise<boolean> | boolean | void;
 }
 
 export function AssetDetailDrawer({
@@ -35,6 +41,10 @@ export function AssetDetailDrawer({
   const [isMissing, setIsMissing] = useState(false);
   const [isWriteOffProcess, setIsWriteOffProcess] = useState(false);
   const [isInoperative, setIsInoperative] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const assetKey = asset?.inventoryKey ?? null;
+  const overrideUpdatedAt = asset?.manualOverride?.updatedAt ?? null;
 
   useEffect(() => {
     if (!asset) return;
@@ -45,9 +55,22 @@ export function AssetDetailDrawer({
     setIsMissing(asset.isMissing);
     setIsWriteOffProcess(asset.isWriteOffProcess);
     setIsInoperative(asset.isInoperative);
-  }, [asset]);
+    // Sync form only when switching to another asset or after a confirmed save updates manualOverride.updatedAt
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [assetKey, overrideUpdatedAt]);
 
   if (!asset) return null;
+
+  const initialLocation =
+    asset.locationRaw || (asset.isLocationUnknown ? '' : asset.locationNormalized);
+  const isDirty =
+    location.trim() !== initialLocation.trim() ||
+    aapatSei.trim() !== (asset.aapatSei || '').trim() ||
+    observations.trim() !== (asset.observations || '').trim() ||
+    (cellColorHex || '').toUpperCase() !== (asset.cellColorHex || '').toUpperCase() ||
+    isMissing !== asset.isMissing ||
+    isWriteOffProcess !== asset.isWriteOffProcess ||
+    isInoperative !== asset.isInoperative;
 
   const conservDef = legendDefinitions.find(
     (d) =>
@@ -60,19 +83,33 @@ export function AssetDetailDrawer({
       d.term.toUpperCase() === (asset.functionalCondition || '').toUpperCase()
   );
 
-  const handleSave = (markChecked = false) => {
-    const now = new Date().toISOString();
-    onSaveOverride(asset.inventoryKey, {
-      location: location.trim(),
-      aapatSei: aapatSei.trim(),
-      observations: observations.trim(),
-      cellColorHex: cellColorHex ? cellColorHex.toUpperCase() : null,
-      isMissing,
-      isWriteOffProcess,
-      isInoperative,
-      checkedAt: markChecked ? now : asset.manualOverride?.checkedAt,
-      updatedAt: now,
-    });
+  const handleSave = async (markChecked = false) => {
+    setSaving(true);
+    try {
+      const now = new Date().toISOString();
+      await onSaveOverride(asset.inventoryKey, {
+        location: location.trim(),
+        aapatSei: aapatSei.trim(),
+        observations: observations.trim(),
+        cellColorHex: cellColorHex ? cellColorHex.toUpperCase() : null,
+        isMissing,
+        isWriteOffProcess,
+        isInoperative,
+        checkedAt: markChecked ? now : asset.manualOverride?.checkedAt,
+        updatedAt: now,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRestore = async () => {
+    setSaving(true);
+    try {
+      await onSaveOverride(asset.inventoryKey, null);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -112,7 +149,7 @@ export function AssetDetailDrawer({
           {/* Core Metadata Grid */}
           <div className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs sm:grid-cols-3">
             <div>
-              <div className="text-slate-500">Valor Atual (Líquido)</div>
+              <div className="text-slate-500">Valor de Entrada</div>
               <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-slate-900">
                 {asset.bookValueFormatted}
               </div>
@@ -188,12 +225,11 @@ export function AssetDetailDrawer({
 
           {/* Dedicated Accounting & Depreciation Details (kept inside the item instead of cluttering the main table) */}
           {(() => {
-            const entryValue =
-              asset.extraFields['Valor de Entrada'] ||
-              asset.extraFields['Valor Unitário ou Reavaliado'] ||
-              '';
             const financialItems: { label: string; value: string; highlight?: boolean }[] = [
-              { label: 'Valor de Entrada / Reavaliado', value: entryValue },
+              {
+                label: 'Valor Líquido (Depreciado)',
+                value: asset.extraFields['Valor Líquido'] || '',
+              },
               { label: 'Custo Histórico', value: asset.extraFields['Custo histórico'] || '' },
               { label: 'Valor Residual', value: asset.extraFields['Valor Residual'] || '' },
               { label: 'Valor Depreciável', value: asset.extraFields['Valor Depreciável'] || '' },
@@ -239,6 +275,86 @@ export function AssetDetailDrawer({
             );
           })()}
 
+          {/* SISCOM Root-Separated Link Section */}
+          {asset.siscomLinks && asset.siscomLinks.length > 0 && (
+            <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-slate-500 shrink-0" />
+                  <h3 className="font-display text-sm font-semibold text-slate-900">
+                    Vínculo SISCOM · Estoque ({asset.siscomLinks.length}{' '}
+                    {asset.siscomLinks.length === 1 ? 'registro' : 'registros'})
+                  </h3>
+                </div>
+                <span className="font-mono text-[11px] text-slate-500">Origem separada</span>
+              </div>
+
+              <div className="divide-y divide-slate-100">
+                {asset.siscomLinks.map((link) => {
+                  const rec = link.record;
+                  const isConflict = link.matchType === 'conflito';
+                  return (
+                    <div key={rec.id} className="py-2.5 first:pt-0 last:pb-0 text-xs space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="font-semibold text-slate-900">{rec.material}</div>
+                        <span
+                          className={`shrink-0 font-medium ${
+                            rec.estado === 'operando'
+                              ? 'text-emerald-700'
+                              : rec.estado === 'imprestavel'
+                                ? 'text-red-700'
+                                : rec.estado === 'inoperante'
+                                  ? 'text-amber-700'
+                                  : 'text-slate-600'
+                          }`}
+                        >
+                          {formatSiscomEstado(rec.estado)}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-600">
+                        <span>{rec.classificacao}</span>
+                        <span>·</span>
+                        <span className="font-mono">{rec.tipo}</span>
+                        <span>·</span>
+                        <span>{rec.subtipo}</span>
+                        {(rec.marca || rec.modelo) && (
+                          <>
+                            <span>·</span>
+                            <span>{[rec.marca, rec.modelo].filter(Boolean).join(' / ')}</span>
+                          </>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500 font-mono">
+                        <span>Pat. SISCOM: {rec.patrimonioRaw || '—'}</span>
+                        <span>Série: {rec.serialRaw || '—'}</span>
+                        <span>Linha {rec.rowIndex}</span>
+                      </div>
+
+                      {rec.acauteladoPara && (
+                        <div className="text-[11px] font-medium text-blue-700">
+                          Acautelado para: {rec.acauteladoPara}
+                        </div>
+                      )}
+
+                      {isConflict ? (
+                        <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 px-2.5 py-2 text-[11px] text-red-800">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-700" />
+                          <span>{link.conflictNote || link.matchReason}</span>
+                        </div>
+                      ) : (
+                        <div className="text-[11px] font-medium text-emerald-700">
+                          {link.matchReason}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Field Inspection / Cell Color Editor */}
           <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-4">
             <div className="flex items-center justify-between">
@@ -248,8 +364,9 @@ export function AssetDetailDrawer({
               {asset.manualOverride && (
                 <button
                   type="button"
-                  onClick={() => onSaveOverride(asset.inventoryKey, null)}
-                  className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-red-700"
+                  disabled={saving}
+                  onClick={() => void handleRestore()}
+                  className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-red-700 disabled:opacity-50"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Restaurar original das planilhas
@@ -355,23 +472,42 @@ export function AssetDetailDrawer({
               />
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => handleSave(false)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
-              >
-                <Check className="h-3.5 w-3.5" />
-                Salvar Alterações
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSave(true)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-red-700 px-3.5 text-xs font-medium text-white hover:bg-red-800 whitespace-nowrap shrink-0"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Salvar e Marcar Conferido
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="text-[11px]">
+                {isDirty ? (
+                  <span className="font-medium text-amber-700">
+                    Alterações pendentes — clique em salvar para gravar na nuvem
+                  </span>
+                ) : asset.manualOverride?.updatedAt ? (
+                  <span className="font-medium text-emerald-700">
+                    Salvo na nuvem em{' '}
+                    {new Date(asset.manualOverride.updatedAt).toLocaleString('pt-BR', {
+                      dateStyle: 'short',
+                      timeStyle: 'short',
+                    })}
+                  </span>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleSave(false)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  {saving ? 'Salvando...' : 'Salvar Alterações'}
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleSave(true)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md bg-red-700 px-3.5 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {saving ? 'Salvando...' : 'Salvar e Marcar Conferido'}
+                </button>
+              </div>
             </div>
           </div>
 

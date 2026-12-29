@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -17,10 +17,14 @@ import type { CellColorRule, CorrelatedAsset } from '../types/inventory';
 import { getTableExtraColumns } from '../utils/correlator';
 import { formatBRLCurrency, stripAccents } from '../utils/spreadsheetParser';
 
+import { formatSiscomEstado } from '../utils/siscomCorrelator';
+
 type StatusFilter =
   | 'all'
   | 'with_aapat'
   | 'without_aapat'
+  | 'siscom_unified'
+  | 'siscom_conflict'
   | 'missing'
   | 'no_location'
   | 'write_off'
@@ -94,7 +98,7 @@ const STANDARD_COLUMNS: ColumnDef[] = [
   },
   {
     id: 'book_value',
-    label: 'Valor Atual (Líquido)',
+    label: 'Valor de Entrada',
     minWidth: 'min-w-[145px]',
     align: 'right',
     isCore: true,
@@ -114,6 +118,15 @@ const STANDARD_COLUMNS: ColumnDef[] = [
   },
 ];
 
+export interface TableExportScope {
+  assets: CorrelatedAsset[];
+  totalBaseCount: number;
+  isFiltered: boolean;
+  visibleColumnIds: string[];
+  filterLabels: string[];
+  tintRows: boolean;
+}
+
 interface AssetTableViewProps {
   assets: CorrelatedAsset[];
   colorRules: CellColorRule[];
@@ -121,6 +134,9 @@ interface AssetTableViewProps {
   onLocationFilterChange: (loc: string) => void;
   onSelectAsset: (asset: CorrelatedAsset) => void;
   onBatchApplyColor: (inventoryKeys: string[], hex: string | null) => void;
+  onExportScopeChange?: (scope: TableExportScope) => void;
+  hiddenColumnIds?: string[];
+  onHiddenColumnsChange?: (ids: string[]) => void;
 }
 
 export function AssetTableView({
@@ -130,6 +146,9 @@ export function AssetTableView({
   onLocationFilterChange,
   onSelectAsset,
   onBatchApplyColor,
+  onExportScopeChange,
+  hiddenColumnIds,
+  onHiddenColumnsChange,
 }: AssetTableViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -143,8 +162,12 @@ export function AssetTableView({
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [bulkColorHex, setBulkColorHex] = useState<string>(colorRules[0]?.hex || '#DCFCE7');
 
-  // Column visibility: ALL columns exposed by default (empty hiddenColumns set)
-  const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(new Set());
+  // Column visibility: synced with cloud workspace preferences when provided
+  const [localHiddenColumns, setLocalHiddenColumns] = useState<Set<string>>(new Set());
+  const hiddenColumns = useMemo(
+    () => (hiddenColumnIds ? new Set(hiddenColumnIds) : localHiddenColumns),
+    [hiddenColumnIds, localHiddenColumns]
+  );
   const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);
 
   const dynamicExtraCols = useMemo(() => getTableExtraColumns(assets), [assets]);
@@ -230,6 +253,20 @@ export function AssetTableView({
           case 'without_aapat':
             if (a.aapatSei) return false;
             break;
+          case 'siscom_unified':
+            if (
+              !(a.siscomLinks || []).some(
+                (l) => l.matchType !== 'conflito' && l.matchedAssetKey === a.inventoryKey
+              )
+            ) {
+              return false;
+            }
+            break;
+          case 'siscom_conflict':
+            if (!(a.siscomLinks || []).some((l) => l.matchType === 'conflito')) {
+              return false;
+            }
+            break;
           case 'missing':
             if (!a.isMissing) return false;
             break;
@@ -280,6 +317,16 @@ export function AssetTableView({
       if (
         Object.values(a.extraFields).some((v) =>
           stripAccents(v).toLowerCase().includes(qNorm)
+        )
+      ) {
+        return true;
+      }
+      if (
+        (a.siscomLinks || []).some(
+          (l) =>
+            stripAccents(l.record.material).toLowerCase().includes(qNorm) ||
+            stripAccents(l.record.acauteladoPara).toLowerCase().includes(qNorm) ||
+            l.record.serialRaw.toLowerCase().includes(qNorm)
         )
       ) {
         return true;
@@ -363,6 +410,61 @@ export function AssetTableView({
     colorFilter !== 'all' ||
     accountFilter !== 'all';
 
+  const filterLabels = useMemo(() => {
+    const labels: string[] = [];
+    if (searchQuery.trim()) labels.push(`Busca: "${searchQuery.trim()}"`);
+    if (locationFilter !== 'all') labels.push(`Localização: ${locationFilter}`);
+    if (statusFilter !== 'all') {
+      const statusNames: Record<Exclude<StatusFilter, 'all'>, string> = {
+        with_aapat: 'Com AAPat / SEI',
+        without_aapat: 'Sem AAPat / SEI',
+        siscom_unified: 'Unificado com SISCOM',
+        siscom_conflict: 'Conflito SISCOM',
+        missing: 'Em falta / não localizado',
+        no_location: 'Sem localização',
+        write_off: 'Em processo de baixa',
+        inop: 'Inoperante / avaria',
+        loaned: 'Acautelado',
+        single_source: 'Apenas em 1 planilha',
+        checked: 'Conferidos manualmente',
+        colored: 'Com cor de célula',
+        uncolored: 'Sem cor definida',
+      };
+      labels.push(`Situação: ${statusNames[statusFilter]}`);
+    }
+    if (colorFilter !== 'all') {
+      if (colorFilter === '__none__') {
+        labels.push('Cor: Sem cor');
+      } else {
+        const rule = colorRuleByHex.get(colorFilter.toUpperCase());
+        labels.push(`Cor: ${rule ? rule.name : colorFilter}`);
+      }
+    }
+    if (accountFilter !== 'all') {
+      labels.push(`Conta: ${accountFilter}`);
+    }
+    return labels;
+  }, [searchQuery, locationFilter, statusFilter, colorFilter, accountFilter, colorRuleByHex]);
+
+  useEffect(() => {
+    onExportScopeChange?.({
+      assets: filteredAssets,
+      totalBaseCount: assets.length,
+      isFiltered: hasActiveFilters,
+      visibleColumnIds: visibleColumns.map((c) => c.id),
+      filterLabels,
+      tintRows,
+    });
+  }, [
+    filteredAssets,
+    assets.length,
+    hasActiveFilters,
+    visibleColumns,
+    filterLabels,
+    tintRows,
+    onExportScopeChange,
+  ]);
+
   const clearAllFilters = () => {
     setSearchQuery('');
     onLocationFilterChange('all');
@@ -392,22 +494,25 @@ export function AssetTableView({
     );
   };
 
-  const toggleColumnVisibility = (colId: string) => {
-    setHiddenColumns((prev) => {
-      const next = new Set(prev);
-      if (next.has(colId)) next.delete(colId);
-      else next.add(colId);
-      return next;
-    });
+  const applyHiddenColumns = (next: Set<string>) => {
+    setLocalHiddenColumns(next);
+    onHiddenColumnsChange?.(Array.from(next));
   };
 
-  const showAllColumns = () => setHiddenColumns(new Set());
+  const toggleColumnVisibility = (colId: string) => {
+    const next = new Set(hiddenColumns);
+    if (next.has(colId)) next.delete(colId);
+    else next.add(colId);
+    applyHiddenColumns(next);
+  };
+
+  const showAllColumns = () => applyHiddenColumns(new Set());
   const showCompactColumns = () => {
     const next = new Set<string>();
     allColumns.forEach((c) => {
       if (!c.isCore) next.add(c.id);
     });
-    setHiddenColumns(next);
+    applyHiddenColumns(next);
   };
 
   const allOnPageSelected =
@@ -511,6 +616,10 @@ export function AssetTableView({
         if (asset.missingFromAnnualInventory) {
           statusParts.push({ label: 'Fora DGPAT14', className: 'text-slate-500' });
         }
+        const siscomCertain = (asset.siscomLinks || []).filter(
+          (l) => l.matchType !== 'conflito' && l.matchedAssetKey === asset.inventoryKey
+        );
+        const siscomConflict = (asset.siscomLinks || []).some((l) => l.matchType === 'conflito');
         return (
           <div className="space-y-1">
             {asset.cellColorHex && (
@@ -535,6 +644,20 @@ export function AssetTableView({
               </div>
             ) : !asset.cellColorHex ? (
               <span className="text-xs text-emerald-700">Regular</span>
+            ) : null}
+            {siscomConflict ? (
+              <div className="text-[11px] font-semibold text-red-700">
+                SISCOM: Conflito Pat. × Série
+              </div>
+            ) : siscomCertain.length > 0 ? (
+              <div className="text-[11px] text-slate-600">
+                SISCOM:{' '}
+                <span className="font-medium text-slate-800">
+                  {Array.from(
+                    new Set(siscomCertain.map((l) => formatSiscomEstado(l.record.estado)))
+                  ).join(' / ')}
+                </span>
+              </div>
             ) : null}
           </div>
         );
@@ -651,6 +774,8 @@ export function AssetTableView({
               <option value="all">Todas situações</option>
               <option value="with_aapat">Com AAPat / SEI</option>
               <option value="without_aapat">Sem AAPat / SEI</option>
+              <option value="siscom_unified">Unificado com SISCOM</option>
+              <option value="siscom_conflict">Conflito SISCOM (Pat. × Série)</option>
               <option value="missing">Em falta / não localizado</option>
               <option value="no_location">Sem localização</option>
               <option value="write_off">Em processo de baixa</option>
@@ -818,7 +943,7 @@ export function AssetTableView({
           </div>
         </div>
         <div className="px-4 py-3">
-          <div className="text-xs text-slate-500">Valor Contábil Filtrado</div>
+          <div className="text-xs text-slate-500">Valor de Entrada Filtrado</div>
           <div className="mt-1 font-display text-xl font-semibold tabular-nums text-slate-900">
             {formatBRLCurrency(metrics.totalValue)}
           </div>

@@ -1,10 +1,13 @@
 import {
   AlertTriangle,
   Building2,
+  Database,
   FileSpreadsheet,
+  GitCompareArrows,
   Palette,
   Search,
   Shield,
+  Truck,
   X,
 } from 'lucide-react';
 import type { ActiveTab } from '../types/inventory';
@@ -13,26 +16,38 @@ interface SidebarProps {
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
   totalAssets: number;
+  siscomTotalRecords: number;
+  siscomConflictCount: number;
   totalLocations: number;
   totalDiscrepancies: number;
   activeSourcesCount: number;
   totalSourcesCount: number;
   colorRulesCount: number;
+  totalVehicles: number;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  cloudSyncing?: boolean;
+  supabaseReady?: boolean;
+  onOpenMigrationModal?: () => void;
 }
 
 export function Sidebar({
   activeTab,
   onSelectTab,
   totalAssets,
+  siscomTotalRecords,
+  siscomConflictCount,
   totalLocations,
   totalDiscrepancies,
   activeSourcesCount,
   totalSourcesCount,
   colorRulesCount,
+  totalVehicles,
   mobileOpen,
   onCloseMobile,
+  cloudSyncing,
+  supabaseReady,
+  onOpenMigrationModal,
 }: SidebarProps) {
   const navItems: {
     id: ActiveTab;
@@ -46,6 +61,13 @@ export function Sidebar({
       label: 'Consulta Central',
       icon: Search,
       metric: totalAssets.toLocaleString('pt-BR'),
+    },
+    {
+      id: 'siscom',
+      label: 'SISCOM × Patrimônio',
+      icon: GitCompareArrows,
+      metric: siscomTotalRecords.toLocaleString('pt-BR'),
+      alert: siscomConflictCount > 0,
     },
     {
       id: 'localizacoes',
@@ -150,14 +172,74 @@ export function Sidebar({
             );
           })}
         </ul>
+
+        {/* Separate institutional category: Frota / Viaturas */}
+        <div className="mt-5 border-t border-slate-800/90 pt-4">
+          <div className="mb-2 px-2.5 text-[11px] font-medium uppercase tracking-wider text-slate-500">
+            Frota Institucional
+          </div>
+          <ul className="space-y-1">
+            <li>
+              <button
+                type="button"
+                onClick={() => handleSelect('viaturas')}
+                className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors whitespace-nowrap shrink-0 ${
+                  activeTab === 'viaturas'
+                    ? 'bg-slate-800 text-white font-medium'
+                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Truck
+                    className={`h-4 w-4 shrink-0 ${
+                      activeTab === 'viaturas' ? 'text-red-400' : 'text-slate-400'
+                    }`}
+                  />
+                  <span className="truncate">Viaturas</span>
+                </span>
+                <span
+                  className={`font-mono text-xs tabular-nums shrink-0 ${
+                    activeTab === 'viaturas' ? 'text-slate-200' : 'text-slate-500'
+                  }`}
+                >
+                  {totalVehicles.toLocaleString('pt-BR')}
+                </span>
+              </button>
+            </li>
+          </ul>
+        </div>
       </nav>
 
       {/* Bottom institutional footer */}
-      <div className="border-t border-slate-800 px-5 py-3.5 text-xs text-slate-400">
-        <div className="font-medium text-slate-300">Base Correlacionada</div>
-        <div className="mt-0.5 text-[11px] text-slate-500">
-          {activeSourcesCount} {activeSourcesCount === 1 ? 'planilha ativa' : 'planilhas ativas'} ·
-          dados salvos no navegador
+      <div className="border-t border-slate-800 px-4 py-3.5 text-xs text-slate-400 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="font-medium text-slate-200 truncate">
+              {cloudSyncing
+                ? 'Salvando no Supabase...'
+                : supabaseReady
+                  ? 'Supabase PostgreSQL'
+                  : 'Supabase desconectado'}
+            </div>
+            <div className="text-[11px] text-slate-500">
+              {activeSourcesCount}{' '}
+              {activeSourcesCount === 1 ? 'planilha ativa' : 'planilhas ativas'}
+            </div>
+          </div>
+          {onOpenMigrationModal && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenMigrationModal();
+                onCloseMobile();
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-800 hover:text-white shrink-0"
+              title="Gerenciar banco Supabase e baixar backup completo"
+            >
+              <Database className="h-3 w-3 text-emerald-400" />
+              <span>Backup</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

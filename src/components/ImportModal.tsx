@@ -8,7 +8,13 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type { ColumnMapping, SourceRole, SpreadsheetSource } from '../types/inventory';
+import type {
+  ColumnMapping,
+  FleetVehicle,
+  SourceRole,
+  SpreadsheetSource,
+} from '../types/inventory';
+import { detectFleetGrid, rowsToFleetVehicles } from '../utils/fleetParser';
 import {
   buildCleanHeaders,
   buildRecordsFromGrid,
@@ -21,6 +27,7 @@ interface ImportModalProps {
   open: boolean;
   onClose: () => void;
   onImportComplete: (source: SpreadsheetSource) => void;
+  onImportFleetVehicles?: (vehicles: FleetVehicle[], sourceLabel: string) => Promise<void>;
 }
 
 const MAPPING_FIELDS: { key: keyof ColumnMapping; label: string; required?: boolean }[] = [
@@ -29,7 +36,7 @@ const MAPPING_FIELDS: { key: keyof ColumnMapping; label: string; required?: bool
   { key: 'description', label: 'Descrição / Características do Bem' },
   { key: 'aapatSei', label: 'AAPat / Processo SEI' },
   { key: 'accountCode', label: 'Conta Contábil / Classificação' },
-  { key: 'bookValue', label: 'Valor Contábil / Líquido' },
+  { key: 'bookValue', label: 'Valor de Entrada / Contábil' },
   { key: 'conservationState', label: 'Estado de Conservação' },
   { key: 'functionalCondition', label: 'Condição Funcional' },
   { key: 'acquisitionDate', label: 'Data de Aquisição / Reavaliação' },
@@ -38,7 +45,12 @@ const MAPPING_FIELDS: { key: keyof ColumnMapping; label: string; required?: bool
   { key: 'missingFlag', label: 'Coluna Em Falta' },
 ];
 
-export function ImportModal({ open, onClose, onImportComplete }: ImportModalProps) {
+export function ImportModal({
+  open,
+  onClose,
+  onImportComplete,
+  onImportFleetVehicles,
+}: ImportModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [mode, setMode] = useState<'file' | 'paste'>('file');
   const [pasteText, setPasteText] = useState('');
@@ -105,6 +117,20 @@ export function ImportModal({ open, onClose, onImportComplete }: ImportModalProp
       if (parsed.sheets.length === 0) {
         throw new Error('Nenhuma aba encontrada no arquivo selecionado.');
       }
+
+      // Auto-detect Viaturas spreadsheet and send directly to Supabase fleet store
+      if (onImportFleetVehicles) {
+        const fleetSheet = parsed.sheets.find((s) => detectFleetGrid(s.rows));
+        if (fleetSheet) {
+          const vehicles = rowsToFleetVehicles(fleetSheet.rows);
+          if (vehicles.length > 0) {
+            resetAndClose();
+            await onImportFleetVehicles(vehicles, file.name);
+            return;
+          }
+        }
+      }
+
       setBundle(parsed);
       applyCandidate(parsed, 0);
     } catch (err) {
@@ -118,7 +144,7 @@ export function ImportModal({ open, onClose, onImportComplete }: ImportModalProp
     }
   };
 
-  const handleParsePaste = () => {
+  const handleParsePaste = async () => {
     setError(null);
     if (!pasteText.trim()) {
       setError('Cole as células copiadas do Google Planilhas ou Excel antes de continuar.');
@@ -126,6 +152,17 @@ export function ImportModal({ open, onClose, onImportComplete }: ImportModalProp
     }
     try {
       const parsed = parsePastedSpreadsheet(pasteText, pasteName.trim() || 'Planilha Colada');
+      if (onImportFleetVehicles) {
+        const fleetSheet = parsed.sheets.find((s) => detectFleetGrid(s.rows));
+        if (fleetSheet) {
+          const vehicles = rowsToFleetVehicles(fleetSheet.rows);
+          if (vehicles.length > 0) {
+            resetAndClose();
+            await onImportFleetVehicles(vehicles, pasteName.trim() || 'Tabela Colada');
+            return;
+          }
+        }
+      }
       setBundle(parsed);
       applyCandidate(parsed, 0);
     } catch {
